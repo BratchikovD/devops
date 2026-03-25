@@ -1,0 +1,82 @@
+version: '3.8'
+
+services:
+  frontend-build:
+    container_name: frontend-flowers-prod-build
+    build:
+      context: ./frontend/flower_shop
+      dockerfile: Dockerfile.prod
+    volumes:
+      - frontend_dist:/dist
+    restart: "no"
+
+  backend:
+    container_name: backend-flowers-prod
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        GITLAB_TOKEN: ${GITLAB_TOKEN}
+    env_file:
+      - .env
+    user: "1000:1000"
+    ports:
+      - "127.0.0.1:8091:8091"
+    volumes:
+      - /var/www/flowerdemo/uploads:/app/uploads
+    networks:
+      - app-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      uploads-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  uploads-init:
+    image: alpine:3.19
+    volumes:
+      - /var/www/flowerdemo/uploads:/uploads
+    command: sh -c "chown -R 1000:1000 /uploads && chmod -R 775 /uploads"
+    restart: "no"
+
+  postgres:
+    container_name: postgres-flowers-prod
+    env_file:
+      - .env
+    image: postgres:16-alpine
+    volumes:
+      - pgdata_prod:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  static-sync:
+    container_name: frontend-flowers-static-sync
+    image: alpine:3.19
+    volumes:
+      - frontend_dist:/dist:ro
+      - /var/www/flowerdemo/frontend:/dest
+    command: sh -c "cp -r /dist/. /dest/ && chown -R www-data:www-data /dest"
+    depends_on:
+      frontend-build:
+        condition: service_completed_successfully
+    restart: "no"
+
+volumes:
+  pgdata_prod:
+  frontend_dist:
+
+networks:
+  app-network:
+    driver: bridge

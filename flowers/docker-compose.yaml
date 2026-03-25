@@ -1,0 +1,79 @@
+version: '3.8'
+
+services:
+  frontend:
+    container_name: frontend-flowers-dev
+    build:
+      context: ./frontend/flower_shop
+      dockerfile: Dockerfile.dev
+    volumes:
+      - ./frontend/flower_shop:/app
+      - /app/node_modules
+    networks:
+      - app-network
+    environment:
+      - CHOKIDAR_USEPOLLING=true
+      - WATCHPACK_POLLING=true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  backend:
+    container_name: backend-flowers-dev
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        GITLAB_TOKEN: ${GITLAB_TOKEN}
+    env_file:
+      - .env
+
+    user: "1000:1000"
+    ports:
+      - "127.0.0.1:8091:8091"
+    volumes:
+      - /var/www/flowerdemo/uploads:/app/uploads
+    networks:
+      - app-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      uploads-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  uploads-init:
+    image: alpine:3.19
+    volumes:
+      - /var/www/flowerdemo/uploads:/uploads
+    command: sh -c "chown -R 1000:1000 /uploads && chmod -R 775 /uploads"
+    restart: "no"
+
+  postgres:
+    container_name: postgres-flowers-dev
+    env_file:
+      - .env
+    image: postgres:16-alpine
+    volumes:
+      - pgdata_dev:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    networks:
+      - app-network
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+
+volumes:
+  pgdata_dev:
+  uploads:
+
+networks:
+  app-network:
+    driver: bridge
